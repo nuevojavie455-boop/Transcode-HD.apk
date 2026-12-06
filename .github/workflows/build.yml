@@ -1,0 +1,76 @@
+name: Crear APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Instalar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Instalar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Preparar la app Android
+        run: |
+          npm init -y
+          npm i @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/filesystem@7 @capacitor/share@7 @ffmpeg/core@0.12.6
+          mkdir -p www
+          cp index.html www/index.html
+          cp node_modules/@ffmpeg/core/dist/umd/ffmpeg-core.js www/ffmpeg-core.js
+          cp node_modules/@ffmpeg/core/dist/umd/ffmpeg-core.wasm www/ffmpeg-core.wasm
+          npx cap init "Transcode HD" com.transcodehd.app --web-dir www
+          npx cap add android
+          npx cap sync android
+
+      - name: Mantener la pantalla encendida
+        run: |
+          cat > android/app/src/main/java/com/transcodehd/app/MainActivity.java <<'JAVA'
+          package com.transcodehd.app;
+
+          import android.os.Bundle;
+          import android.view.WindowManager;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+              }
+          }
+          JAVA
+
+      - name: Compilar el APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Guardar el APK como archivo del workflow
+        uses: actions/upload-artifact@v4
+        with:
+          name: transcode-hd-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publicar el APK en Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk Transcode-HD.apk
+          gh release create "v${{ github.run_number }}" Transcode-HD.apk --title "Transcode HD v${{ github.run_number }}" --notes "APK listo para instalar."
