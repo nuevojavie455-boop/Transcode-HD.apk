@@ -123,9 +123,7 @@
       <option value="medium">Lenta (mejor compresión)</option>
     </select>
   </div>
-</div>
-
-  <button id="go" disabled>Convertir</button>
+</div><button id="go" disabled>Convertir</button>
 <button id="cancel" class="sec" style="display:none">Cancelar</button>
 
 <div class="card" id="prog" style="display:none;margin-top:14px">
@@ -416,8 +414,7 @@ self.onmessage = async function(e){
     $('prog').style.display = 'block';
     progreso(0);
     ocupado(true);
-    await pantallaEncendida();
-        try {
+    await pantallaEncendida();    try {
       fase('Preparando el motor de video');
       await cargarMotor();
       progreso(0);
@@ -519,10 +516,9 @@ self.onmessage = async function(e){
       $('prev').src = salidaURL;
       $('resultado').style.display = 'block';
       if (NATIVO){
-        $('descargar').style.display = 'none';
-        $('compartir').textContent = 'Guardar o compartir';
-        $('compartir').className = '';
-        $('compartir').style.marginTop = '12px';
+        $('descargar').textContent = 'Guardar en el celular';
+        $('descargar').style.display = 'block';
+        $('compartir').textContent = 'Compartir…';
         $('compartir').style.display = 'block';
       } else {
         $('compartir').style.display =
@@ -552,13 +548,24 @@ self.onmessage = async function(e){
     soltarPantalla();
   });
 
-  $('descargar').addEventListener('click', () => {
+  $('descargar').addEventListener('click', async () => {
     if (!salidaURL || !salidaFile) return;
+    if (NATIVO){
+      try { await guardarEnGaleria(); }
+      catch (err){ estado('No se pudo guardar: '+(err && err.message ? err.message : err), 'bad'); }
+      return;
+    }
     const a = document.createElement('a');
     a.href = salidaURL; a.download = salidaFile.name;
     document.body.appendChild(a); a.click(); a.remove();
   });
 
+  // Acceso a los plugins nativos del APK (sin empaquetador)
+  function plugin(nombre){
+    const C = window.Capacitor;
+    if (C.Plugins && C.Plugins[nombre]) return C.Plugins[nombre];
+    return C.registerPlugin(nombre);
+  }
   function aBase64(blob){
     return new Promise((res, rej) => {
       const fr = new FileReader();
@@ -569,9 +576,7 @@ self.onmessage = async function(e){
   }
   // En el APK no existen las descargas del navegador: se guarda en la caché de la app y se abre el menú de compartir/guardar
   async function guardarNativo(){
-    const P = window.Capacitor.Plugins || {};
-    const FS = P.Filesystem, SH = P.Share;
-    if (!FS || !SH) throw new Error('Faltan los plugins de archivos del APK.');
+    const FS = plugin('Filesystem'), SH = plugin('Share');
     const nombre = salidaFile.name;
     const CH = 3 * 1024 * 1024; // múltiplo de 3 para que el base64 encaje
     $('prog').style.display = 'block';
@@ -586,6 +591,29 @@ self.onmessage = async function(e){
     const r = await FS.getUri({ path: nombre, directory: 'CACHE' });
     estado('Listo', 'ok');
     await SH.share({ title: nombre, files: [r.uri] });
+  }
+
+  // Guarda el MP4 en la galería del celular (carpeta Películas / Transcode HD)
+  async function guardarEnGaleria(){
+    const GV = plugin('GuardarVideo');
+    const CH = 3 * 256 * 1024; // múltiplo de 3 para que el base64 encaje
+    $('prog').style.display = 'block';
+    estado('Guardando en el celular… 0%');
+    progreso(0);
+    await GV.abrir({ nombre: salidaFile.name, mime: 'video/mp4' });
+    try {
+      for (let o = 0; o < salidaFile.size; o += CH){
+        estado('Guardando en el celular… '+Math.min(99, Math.round(o/salidaFile.size*100))+'%');
+        progreso(o/salidaFile.size);
+        await GV.escribir({ datos: await aBase64(salidaFile.slice(o, o + CH)) });
+      }
+      await GV.cerrar();
+    } catch (err){
+      try { await GV.descartar(); } catch(_){}
+      throw err;
+    }
+    progreso(1);
+    estado('Guardado en la galería: Películas / Transcode HD', 'ok');
   }
 
   $('compartir').addEventListener('click', async () => {
