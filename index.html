@@ -123,7 +123,8 @@
       <option value="medium">Lenta (mejor compresión)</option>
     </select>
   </div>
-</div><button id="go" disabled>Convertir</button>
+</div>
+<button id="go" disabled>Convertir</button>
 <button id="cancel" class="sec" style="display:none">Cancelar</button>
 
 <div class="card" id="prog" style="display:none;margin-top:14px">
@@ -255,7 +256,8 @@ self.onmessage = async function(e){
     if (el.textContent.length > 12000) el.textContent = el.textContent.slice(-8000);
     el.scrollTop = el.scrollHeight;
   }
-  function modoActual(){ return document.querySelector('input[name=modo]:checked').value; }  function actualizarOpciones(){
+  function modoActual(){ return document.querySelector('input[name=modo]:checked').value; }
+    function actualizarOpciones(){
     const m = modoActual();
     $('opcionesBrillo').style.display = m === 'hdrenc' ? 'block' : 'none';
     $('opcionesEnc').style.display = (m === 'enc' || m === 'hdrenc') ? 'block' : 'none';
@@ -414,7 +416,8 @@ self.onmessage = async function(e){
     $('prog').style.display = 'block';
     progreso(0);
     ocupado(true);
-    await pantallaEncendida();    try {
+    await pantallaEncendida();
+    try {
       fase('Preparando el motor de video');
       await cargarMotor();
       progreso(0);
