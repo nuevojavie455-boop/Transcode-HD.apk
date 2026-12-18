@@ -36,7 +36,9 @@ jobs:
           cp node_modules/@ffmpeg/core/dist/umd/ffmpeg-core.wasm www/ffmpeg-core.wasm
           npx cap init "Transcode HD" com.transcodehd.app --web-dir www
           npx cap add android
-          npx cap sync android      - name: Agregar el guardado en la galería
+          npx cap sync android
+
+      - name: Agregar el guardado en la galería
         run: |
           D=android/app/src/main/java/com/transcodehd/app
           cat > $D/GuardarVideoPlugin.java <<'JAVA'
