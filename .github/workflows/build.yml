@@ -36,11 +36,135 @@ jobs:
           cp node_modules/@ffmpeg/core/dist/umd/ffmpeg-core.wasm www/ffmpeg-core.wasm
           npx cap init "Transcode HD" com.transcodehd.app --web-dir www
           npx cap add android
-          npx cap sync android
-
-      - name: Mantener la pantalla encendida
+          npx cap sync android      - name: Agregar el guardado en la galería
         run: |
-          cat > android/app/src/main/java/com/transcodehd/app/MainActivity.java <<'JAVA'
+          D=android/app/src/main/java/com/transcodehd/app
+          cat > $D/GuardarVideoPlugin.java <<'JAVA'
+          package com.transcodehd.app;
+
+          import android.content.ContentResolver;
+          import android.content.ContentValues;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Environment;
+          import android.provider.MediaStore;
+          import android.util.Base64;
+          import com.getcapacitor.JSObject;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+          import java.io.File;
+          import java.io.FileOutputStream;
+          import java.io.OutputStream;
+
+          @CapacitorPlugin(name = "GuardarVideo")
+          public class GuardarVideoPlugin extends Plugin {
+              private OutputStream salida;
+              private Uri uriActual;
+              private File archivoViejo;
+
+              private void cerrarSalida() {
+                  try {
+                      if (salida != null) {
+                          salida.flush();
+                          salida.close();
+                      }
+                  } catch (Exception e) {
+                      // se ignora
+                  }
+                  salida = null;
+              }
+
+              @PluginMethod
+              public void abrir(PluginCall call) {
+                  try {
+                      String nombre = call.getString("nombre", "video.mp4");
+                      String mime = call.getString("mime", "video/mp4");
+                      cerrarSalida();
+                      uriActual = null;
+                      archivoViejo = null;
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                          ContentResolver resolver = getContext().getContentResolver();
+                          ContentValues valores = new ContentValues();
+                          valores.put(MediaStore.MediaColumns.DISPLAY_NAME, nombre);
+                          valores.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+                          valores.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Transcode HD");
+                          valores.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                          uriActual = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, valores);
+                          if (uriActual == null) {
+                              call.reject("No se pudo crear el archivo en la galería");
+                              return;
+                          }
+                          salida = resolver.openOutputStream(uriActual);
+                      } else {
+                          File carpeta = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "Transcode HD");
+                          carpeta.mkdirs();
+                          archivoViejo = new File(carpeta, nombre);
+                          salida = new FileOutputStream(archivoViejo);
+                      }
+                      if (salida == null) {
+                          call.reject("No se pudo abrir el archivo para escribir");
+                          return;
+                      }
+                      call.resolve();
+                  } catch (Exception e) {
+                      call.reject("Error al abrir: " + e.getMessage());
+                  }
+              }
+
+              @PluginMethod
+              public void escribir(PluginCall call) {
+                  try {
+                      String datos = call.getString("datos");
+                      if (salida == null || datos == null) {
+                          call.reject("No hay archivo abierto");
+                          return;
+                      }
+                      salida.write(Base64.decode(datos, Base64.DEFAULT));
+                      call.resolve();
+                  } catch (Exception e) {
+                      call.reject("Error al escribir: " + e.getMessage());
+                  }
+              }
+
+              @PluginMethod
+              public void cerrar(PluginCall call) {
+                  try {
+                      cerrarSalida();
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && uriActual != null) {
+                          ContentValues valores = new ContentValues();
+                          valores.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                          getContext().getContentResolver().update(uriActual, valores, null, null);
+                      }
+                      JSObject res = new JSObject();
+                      res.put("carpeta", "Movies/Transcode HD");
+                      call.resolve(res);
+                  } catch (Exception e) {
+                      call.reject("Error al terminar: " + e.getMessage());
+                  }
+              }
+
+              @PluginMethod
+              public void descartar(PluginCall call) {
+                  try {
+                      cerrarSalida();
+                      if (uriActual != null) {
+                          getContext().getContentResolver().delete(uriActual, null, null);
+                      }
+                      if (archivoViejo != null) {
+                          archivoViejo.delete();
+                      }
+                      uriActual = null;
+                      archivoViejo = null;
+                  } catch (Exception e) {
+                      // se ignora
+                  }
+                  call.resolve();
+              }
+          }
+          JAVA
+          cat > $D/MainActivity.java <<'JAVA'
           package com.transcodehd.app;
 
           import android.os.Bundle;
@@ -50,11 +174,13 @@ jobs:
           public class MainActivity extends BridgeActivity {
               @Override
               public void onCreate(Bundle savedInstanceState) {
+                  registerPlugin(GuardarVideoPlugin.class);
                   super.onCreate(savedInstanceState);
                   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
               }
           }
           JAVA
+          sed -i 's#<application#<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />\n    <application#' android/app/src/main/AndroidManifest.xml
 
       - name: Compilar el APK
         run: |
